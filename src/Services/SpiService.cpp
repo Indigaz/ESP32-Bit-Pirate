@@ -346,6 +346,14 @@ std::string SpiService::executeByteCode(const std::vector<ByteCode>& bytecodes) 
                 delayMicroseconds(code.getRepeat());
                 break;
 
+            case ByteCodeEnum::AuxHigh:
+                if (wpPin >= 0) digitalWrite(static_cast<gpio_num_t>(wpPin), HIGH);
+                break;
+
+            case ByteCodeEnum::AuxLow:
+                if (wpPin >= 0) digitalWrite(static_cast<gpio_num_t>(wpPin), LOW);
+                break;
+
             default:
                 break;
         }
