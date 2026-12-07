@@ -17,6 +17,19 @@ TerminalTypeEnum TerminalTypeConfigurator::configure() {
 
     #if defined(DEVICE_M5STAMPS3) || defined(DEVICE_S3DEVKIT) || defined(DEVICE_UMPROS3) || defined(DEVICE_CUSTOM)
         selected = selector.selectHeadless();
+    #elif defined(DEVICE_CARDPUTER)
+        // Timed selection: a headless boot (no keyboard activity within the
+        // window) auto-selects SerialPort so serial-console tooling can drive
+        // the device; a keypress still opens the full option list, including
+        // Standalone (LCD terminal + keyboard).
+        selected = selector.selectTimed(
+            "ESP32 BIT PIRATE",
+            options,
+            "Select terminal type",
+            "",
+            2,  // SerialPort
+            3000
+        );
     #else
         selected = selector.select(
             "ESP32 BIT PIRATE",
