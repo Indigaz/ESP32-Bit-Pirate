@@ -286,6 +286,9 @@ void HelpShell::cmdInfrared() {
     static const char* const lines[] = {
         "send <dev> sub <cmd> - Send IR signal",
         "receive              - Receive IR signal",
+        "recvarm              - Start background IR capture",
+        "recvread             - Print captured IR frames",
+        "recvstop             - Stop background IR capture",
         "setprotocol          - Set IR protocol type",
         "devicebgone          - OFF devices blast",
         "remote               - Universal remote commands",

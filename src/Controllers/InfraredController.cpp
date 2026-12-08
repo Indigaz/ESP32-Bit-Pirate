@@ -183,7 +183,10 @@ Entry point to handle Infrared command
 void InfraredController::handleCommand(const TerminalCommand& command) {
     if (command.getRoot() == "config")            handleConfig();
     else if (command.getRoot() == "send")         handleSend(command);
-    else if (command.getRoot() == "receive")      handleReceive();
+    else if (command.getRoot() == "receive")    handleReceive();
+    else if (command.getRoot() == "recvarm")    handleRecvarm();
+    else if (command.getRoot() == "recvread")   handleRecvread();
+    else if (command.getRoot() == "recvstop")   handleRecvstop();
     else if (command.getRoot() == "devicebgone")  handleDeviceBgone();
     else if (command.getRoot() == "remote")       handleRemote();
     else if (command.getRoot() == "replay")       handleReplay(command);
@@ -250,6 +253,10 @@ void InfraredController::handleSend(const TerminalCommand& command) {
 Receive
 */
 void InfraredController::handleReceive() {
+    if (infraredService.isCaptureActive()) {
+        terminalView.println("INFRARED Receive: stop background capture first (recvstop).");
+        return;
+    }
     bool decode = userInputManager.readYesNo("Decode infrared signal?", true);
 
     terminalView.println("INFRARED Receive: Waiting for signal...");
@@ -357,6 +364,69 @@ void InfraredController::handleReceive() {
 /* 
 DeviceBgone
 */
+static std::string irHexU64(uint64_t value) {
+    static const char* digits = "0123456789ABCDEF";
+    if (value == 0) return "0x0";
+    char buffer[17];
+    int n = 0;
+    while (value > 0 && n < 16) {
+        buffer[n++] = digits[value & 0xF];
+        value >>= 4;
+    }
+    std::string hex;
+    for (int i = n - 1; i >= 0; --i) hex += buffer[i];
+    return "0x" + hex;
+}
+
+void InfraredController::handleRecvarm() {
+    if (infraredService.isCaptureActive()) {
+        terminalView.println("INFRARED Capture: already armed.");
+        return;
+    }
+    if (infraredService.startCapture()) {
+        terminalView.println("INFRARED Capture: armed on GPIO " +
+                             std::to_string(state.getInfraredRxPin()) + ".");
+    } else {
+        terminalView.println("INFRARED Capture: no RX pin configured.");
+    }
+}
+
+void InfraredController::handleRecvread() {
+    if (!infraredService.isCaptureActive()) {
+        terminalView.println("INFRARED Capture: not armed.");
+        return;
+    }
+    const auto frames = infraredService.captureFrames();
+    terminalView.println("INFRARED Capture: " + std::to_string(frames.size()) + " frame(s).");
+    size_t index = 0;
+    for (const auto& frame : frames) {
+        const InfraredCommand& command = frame.command;
+        std::string line = "  #" + std::to_string(index) + " " +
+                           command.getDisplayProtocolName() +
+                           " addr=" + std::to_string(command.getDevice()) +
+                           " sub=" + std::to_string(command.getSubdevice()) +
+                           " cmd=" + std::to_string(command.getFunction()) +
+                           " val=" + irHexU64(command.getDecodedRawData()) +
+                           " t=" + std::to_string(frame.timestampMs);
+        if (command.isDecodedRepeat()) line += " [REPEAT]";
+        if (command.isDecodedStateTruncated()) line += " [TRUNC]";
+        terminalView.println(line);
+        index++;
+    }
+    if (infraredService.captureOverflow()) {
+        terminalView.println("INFRARED Capture: OVERFLOW (buffer full, frames dropped).");
+    }
+}
+
+void InfraredController::handleRecvstop() {
+    if (!infraredService.isCaptureActive()) {
+        terminalView.println("INFRARED Capture: not armed.");
+        return;
+    }
+    const int count = infraredService.stopCapture();
+    terminalView.println("INFRARED Capture: stopped. " + std::to_string(count) + " frame(s) captured.");
+}
+
 void InfraredController::handleDeviceBgone() {
     terminalView.println("Sending Device-B-Gone commands... Press [ENTER] to stop");
 

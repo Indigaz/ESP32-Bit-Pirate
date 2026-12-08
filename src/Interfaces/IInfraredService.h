@@ -6,6 +6,7 @@
 
 #include "Models/InfraredCommand.h"
 #include "Models/InfraredFileRemoteCommand.h"
+#include "Models/CapturedIrFrame.h"
 
 class IInfraredService {
 public:
@@ -25,4 +26,14 @@ public:
                          uint8_t density) = 0;
     virtual std::vector<std::string> getCarrierStrings() = 0;
     virtual std::vector<std::string> getJamModeStrings() = 0;
+
+    // Background capture (bench patch 5). Default implementations keep the
+    // alternative backends compiling unchanged; the IREMOTE backend overrides.
+    virtual bool startCapture() { return false; }
+    virtual int stopCapture() { return -1; }
+    virtual bool isCaptureActive() const { return false; }
+    virtual bool captureOverflow() const { return false; }
+    virtual int captureCount() const { return 0; }
+    virtual std::vector<CapturedIrFrame> captureFrames() const { return {}; }
+    virtual void clearCapture() {}
 };

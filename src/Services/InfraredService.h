@@ -28,6 +28,10 @@ There are two backends for infrared:
 
 #include <IRsend.h>
 #include <IRrecv.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <freertos/semphr.h>
+#include "Models/CapturedIrFrame.h"
 
 class InfraredService : public IInfraredService {
 public:
@@ -51,6 +55,31 @@ public:
 
     std::vector<std::string> getCarrierStrings();
     std::vector<std::string> getJamModeStrings();
+
+    // Background IR capture (bench patch 5): a FreeRTOS task decodes frames
+    // while the console stays free for send and other commands.
+    bool startCapture();
+    int stopCapture();
+    bool isCaptureActive() const { return _captureActive; }
+    bool captureOverflow() const { return _captureOverflow; }
+    int captureCount() const;
+    std::vector<CapturedIrFrame> captureFrames() const;
+    void clearCapture();
+
+private:
+    static constexpr int kCaptureTaskStack = 4096;
+    static constexpr UBaseType_t kCaptureTaskPriority = 3;
+    static constexpr int kCapturePollIntervalMs = 2;
+    static constexpr size_t kCaptureMaxFrames = 64;
+
+    static void captureTaskTrampoline(void* arg);
+    void captureTaskLoop();
+
+    bool _captureActive = false;
+    bool _captureOverflow = false;
+    std::vector<CapturedIrFrame> _capturedFrames;
+    TaskHandle_t _captureTaskHandle = nullptr;
+    SemaphoreHandle_t _captureMutex = nullptr;
 
 private:
     bool sendMakeHexCommand(const InfraredCommand& command);

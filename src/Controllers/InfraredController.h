@@ -69,6 +69,9 @@ private:
 
     // Receive IR commands
     void handleReceive();
+    void handleRecvarm();
+    void handleRecvread();
+    void handleRecvstop();
     
     // Send "device-b-gone" style power-off signals
     void handleDeviceBgone();

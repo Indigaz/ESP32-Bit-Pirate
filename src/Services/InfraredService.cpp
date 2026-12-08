@@ -44,6 +44,22 @@ void InfraredService::configure(uint8_t tx, uint8_t rx) {
 }
 
 InfraredService::~InfraredService() {
+    if (_captureActive) {
+        _captureActive = false;
+        uint32_t waitedMs = 0;
+        while (_captureTaskHandle != nullptr && waitedMs < 100) {
+            vTaskDelay(pdMS_TO_TICKS(5));
+            waitedMs += 5;
+        }
+        if (_captureTaskHandle != nullptr) {
+            vTaskDelete(_captureTaskHandle);
+            _captureTaskHandle = nullptr;
+        }
+    }
+    if (_captureMutex != nullptr) {
+        vSemaphoreDelete(_captureMutex);
+        _captureMutex = nullptr;
+    }
     if (_receiver) {
         _receiver->disableIRIn();
         delete _receiver;
@@ -329,6 +345,106 @@ std::vector<std::string> InfraredService::getCarrierStrings() {
 
 std::vector<std::string> InfraredService::getJamModeStrings() {
     return {"carrier", "sweep", "random"};
+}
+
+// ---- Background IR capture (bench patch 5) ----
+
+bool InfraredService::startCapture() {
+    if (_captureActive) return false;
+    if (!_configured || !_receiver) return false;
+    if (_captureMutex == nullptr) {
+        _captureMutex = xSemaphoreCreateMutex();
+        if (_captureMutex == nullptr) return false;
+    }
+    _capturedFrames.clear();
+    _captureOverflow = false;
+    _captureActive = true;
+    startReceiver();
+    BaseType_t spawned = xTaskCreate(InfraredService::captureTaskTrampoline,
+                                     "irCapture", kCaptureTaskStack, this,
+                                     kCaptureTaskPriority, &_captureTaskHandle);
+    if (spawned != pdPASS) {
+        _captureActive = false;
+        _captureTaskHandle = nullptr;
+        stopReceiver();
+        return false;
+    }
+    return true;
+}
+
+int InfraredService::stopCapture() {
+    if (!_captureActive) return -1;
+    _captureActive = false;
+    // Cooperative exit: the task clears its handle when the loop ends.
+    uint32_t waitedMs = 0;
+    while (_captureTaskHandle != nullptr && waitedMs < 100) {
+        vTaskDelay(pdMS_TO_TICKS(5));
+        waitedMs += 5;
+    }
+    if (_captureTaskHandle != nullptr) {
+        vTaskDelete(_captureTaskHandle);
+        _captureTaskHandle = nullptr;
+    }
+    stopReceiver();
+    return static_cast<int>(_capturedFrames.size());
+}
+
+int InfraredService::captureCount() const {
+    int count = 0;
+    if (_captureMutex != nullptr &&
+        xSemaphoreTake(_captureMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+        count = static_cast<int>(_capturedFrames.size());
+        xSemaphoreGive(_captureMutex);
+    }
+    return count;
+}
+
+std::vector<CapturedIrFrame> InfraredService::captureFrames() const {
+    std::vector<CapturedIrFrame> snapshot;
+    if (_captureMutex != nullptr &&
+        xSemaphoreTake(_captureMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+        snapshot = _capturedFrames;
+        xSemaphoreGive(_captureMutex);
+    }
+    return snapshot;
+}
+
+void InfraredService::clearCapture() {
+    if (_captureMutex == nullptr) return;
+    if (xSemaphoreTake(_captureMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
+        _capturedFrames.clear();
+        _captureOverflow = false;
+        xSemaphoreGive(_captureMutex);
+    }
+}
+
+void InfraredService::captureTaskTrampoline(void* arg) {
+    static_cast<InfraredService*>(arg)->captureTaskLoop();
+    vTaskDelete(nullptr);
+}
+
+void InfraredService::captureTaskLoop() {
+    while (_captureActive) {
+        InfraredCommand command = receiveInfraredCommand();
+        // hasNativeDecode() is false only for the empty default (no frame,
+        // overflow, or UNKNOWN decode_type); valid and repeat frames set it.
+        if (command.hasNativeDecode()) {
+            if (_captureMutex != nullptr) {
+                xSemaphoreTake(_captureMutex, portMAX_DELAY);
+            }
+            if (_capturedFrames.size() < kCaptureMaxFrames) {
+                _capturedFrames.push_back(
+                    CapturedIrFrame{command, static_cast<uint32_t>(millis())});
+            } else {
+                _captureOverflow = true;
+            }
+            if (_captureMutex != nullptr) {
+                xSemaphoreGive(_captureMutex);
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(kCapturePollIntervalMs));
+    }
+    _captureTaskHandle = nullptr;
 }
 
 #else
